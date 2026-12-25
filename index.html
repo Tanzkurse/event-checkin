@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <title>Event Check-in</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f4f6;
+      margin: 0;
+      padding: 20px;
+      color: #222;
+    }
+
+    .container {
+      max-width: 460px;
+      margin: 20px auto;
+      background: white;
+      padding: 24px;
+      border-radius: 16px;
+      box-shadow: 0 3px 15px rgba(0,0,0,.08);
+    }
+
+    h1 {
+      font-size: 25px;
+      text-align: center;
+      margin-top: 5px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #666;
+      margin-bottom: 25px;
+    }
+
+    label {
+      display: block;
+      font-weight: bold;
+      margin: 15px 0 8px;
+    }
+
+    select, input, button {
+      width: 100%;
+      padding: 15px;
+      font-size: 17px;
+      border-radius: 9px;
+      border: 1px solid #ccc;
+    }
+
+    button {
+      background: #202020;
+      color: white;
+      border: none;
+      margin-top: 15px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    button:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+
+    #reader {
+      margin-top: 20px;
+      width: 100%;
+    }
+
+    #result {
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 10px;
+      text-align: center;
+      white-space: pre-line;
+      font-size: 17px;
+      font-weight: bold;
+      background: #eee;
+    }
+
+    .success {
+      background: #d7f5df !important;
+      color: #17652e;
+    }
+
+    .error {
+      background: #ffe0e0 !important;
+      color: #a00000;
+    }
+
+    .info {
+      background: #e8edf5 !important;
+      color: #333;
+    }
+
+    .small {
+      font-size: 12px;
+      color: #777;
+      text-align: center;
+      margin-top: 18px;
+    }
+
+    #resultFrame {
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+
+  <h1>EVENT CHECK-IN</h1>
+  <p class="subtitle">Teilnehmerregistrierung</p>
+
+  <label for="event">Veranstaltungsabend auswählen</label>
+
+  <select id="event">
+    <option value="1">Abend 1</option>
+    <option value="2">Abend 2</option>
+    <option value="3">Abend 3</option>
+    <option value="4">Abend 4</option>
+    <option value="5">Abend 5</option>
+    <option value="6">Abend 6</option>
+    <option value="7">Abend 7</option>
+    <option value="8">Abend 8</option>
+    <option value="9">Abend 9</option>
+    <option value="10">Abend 10</option>
+  </select>
+
+  <label for="pin">Einlass-PIN</label>
+  <input
+    type="password"
+    id="pin"
+    placeholder="PIN vom Administrator"
+    autocomplete="off"
+  >
+
+  <button id="startButton" onclick="startScanner()">
+    KAMERA STARTEN
+  </button>
+
+  <div id="reader"></div>
+
+  <div id="result" class="info">
+    Veranstaltungsabend auswählen
+    und Kamera starten.
+  </div>
+
+  <button id="nextButton" onclick="startScanner()" disabled>
+    NÄCHSTEN TEILNEHMER SCANNEN
+  </button>
+
+  <p class="small">
+    Event Check-in · 10 Veranstaltungsabende
+  </p>
+
+</div>
+
+<!-- Unsichtbarer Übertragungskanal für POST -->
+<iframe name="resultFrame" id="resultFrame"></iframe>
+
+<script>
+
+const API_URL = "https://script.google.com/macros/s/AKfycbzP9TgJpxdcpiWWbmXTLCs-OGDt_3qxq8jLQWcjdQbiPpXmEd0_bV-Y3zhhJykKmE52/exec";
+
+let scanner = null;
+let scanning = false;
+
+function showResult(message, type) {
+  const box = document.getElementById("result");
+  box.innerText = message;
+  box.className = type;
+}
+
+function startScanner() {
+
+  const pin = document.getElementById("pin").value.trim();
+
+  if (!pin) {
+    showResult("Bitte zuerst die Einlass-PIN eingeben.", "error");
+    return;
+  }
+
+  if (scanning) return;
+
+  document.getElementById("startButton").disabled = true;
+  document.getElementById("nextButton").disabled = true;
+
+  if (!scanner) {
+    scanner = new Html5Qrcode("reader");
+  }
+
+  showResult("Kamera wird gestartet ...", "info");
+
+  scanner.start(
+    { facingMode: "environment" },
+    {
+      fps: 10,
+      qrbox: { width: 250, height: 250 }
+    },
+
+    async function(decodedText) {
+
+      if (scanning) return;
+      scanning = true;
+
+      const eventNumber =
+        document.getElementById("event").value;
+
+      try {
+        await scanner.stop();
+        submitCheckin(decodedText, eventNumber, pin);
+      } catch (error) {
+        scanning = false;
+        document.getElementById("startButton").disabled = false;
+        showResult("Scanner-Fehler: " + error, "error");
+      }
+
+    },
+
+    function() {
+      // Einzelne fehlgeschlagene Scan-Versuche ignorieren.
+    }
+
+  ).then(() => {
+
+    showResult("Kamera aktiv – QR-Code scannen.", "info");
+
+  }).catch(error => {
+
+    scanning = false;
+    document.getElementById("startButton").disabled = false;
+
+    showResult(
+      "Kamera konnte nicht gestartet werden: " + error,
+      "error"
+    );
+
+  });
+}
+
+function submitCheckin(token, eventNumber, pin) {
+
+  const requestId = crypto.randomUUID();
+
+  const form = document.createElement("form");
+
+  form.method = "POST";
+  form.action = API_URL;
+  form.target = "resultFrame";
+  form.style.display = "none";
+
+  const fields = {
+    action: "checkin",
+    token: token,
+    event: eventNumber,
+    pin: pin,
+    requestId: requestId
+  };
+
+  Object.keys(fields).forEach(key => {
+
+    const input = document.createElement("input");
+
+    input.type = "hidden";
+    input.name = key;
+    input.value = fields[key];
+
+    form.appendChild(input);
+
+  });
+
+  document.body.appendChild(form);
+
+  showResult("Teilnehmer wird überprüft ...", "info");
+
+  form.submit();
+  form.remove();
+
+  // Ergebnis über einen separaten, nur lesenden
+  // JSONP-Aufruf abrufen.
+
+  pollResult(requestId, 0);
+}
+
+function pollResult(requestId, attempt) {
+
+  if (attempt >= 15) {
+
+    showResult(
+      "Keine Rückmeldung vom Server erhalten. Bitte Protokoll prüfen.",
+      "error"
+    );
+
+    finishScan();
+    return;
+  }
+
+  const callbackName = "checkinResultCallback";
+
+  window[callbackName] = function(response) {
+
+    if (!response || !response.ready) {
+      setTimeout(
+        () => pollResult(requestId, attempt + 1),
+        800
+      );
+      return;
+    }
+
+    if (response.success) {
+
+      showResult(
+        "✓ CHECK-IN ERFOLGREICH\n\n" +
+        response.name + "\n" +
+        response.event + "\n" +
+        response.time,
+        "success"
+      );
+
+    } else {
+
+      showResult(
+        response.message || "Check-in nicht möglich.",
+        "error"
+      );
+
+    }
+
+    finishScan();
+
+  };
+
+  const script = document.createElement("script");
+
+  script.src =
+    API_URL +
+    "?action=result" +
+    "&requestId=" + encodeURIComponent(requestId) +
+    "&callback=" + callbackName +
+    "&_=" + Date.now();
+
+  script.onerror = function() {
+
+    script.remove();
+
+    setTimeout(
+      () => pollResult(requestId, attempt + 1),
+      800
+    );
+
+  };
+
+  script.onload = function() {
+    script.remove();
+  };
+
+  document.body.appendChild(script);
+}
+
+function finishScan() {
+
+  scanning = false;
+
+  document.getElementById("startButton").disabled = false;
+  document.getElementById("nextButton").disabled = false;
+
+}
+
+</script>
+
+</body>
+</html>
